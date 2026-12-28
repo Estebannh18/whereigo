@@ -1,177 +1,117 @@
-# Whereigo? — Fase 1: Arquitectura Base y Autenticación
+<div align="center">
 
-Sistema Inteligente de Gestión de Tráfico Urbano — ciudad piloto: Bucaramanga, Santander.
+# WhereIgo?
 
-Monorepo: `frontend` (React + Vite + TS + Tailwind), `services/auth-service` y
-`services/gateway` (NestJS + TypeScript). Decisiones de arquitectura completas en
-[`docs/architecture.md`](./docs/architecture.md).
+**Movilidad urbana inteligente para Bucaramanga: rutas, tráfico y tiempo estimado en un solo mapa**
 
-**Ciclo de vida del software** (Planificar → Monitorear con una herramienta por fase,
-sobre `auth-service` y `ai-service`): ver [`docs/ciclo-de-vida.md`](./docs/ciclo-de-vida.md).
-CI/CD en `.github/workflows/`, operación con Nagios en `ops/nagios/` y monitoreo con
-Prometheus + Grafana en `ops/monitoring/`.
+![NestJS](https://img.shields.io/badge/NestJS-10-E0234E?style=flat-square&logo=nestjs&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-Python-009688?style=flat-square&logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-18-087EA4?style=flat-square&logo=react&logoColor=white)
+![RabbitMQ](https://img.shields.io/badge/RabbitMQ-eventos-FF6600?style=flat-square&logo=rabbitmq&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
 
-## Estructura
+<img src="docs/capturas/mapa.png" alt="Planificador de rutas sobre el mapa de Bucaramanga" width="90%">
 
-```
-whereigo/
-├── frontend/                  # React + Vite + TS + Tailwind
-├── services/
-│   ├── gateway/                # NestJS — único punto de entrada del frontend
-│   └── auth-service/           # NestJS — registro, login, JWT, roles
-├── gtfs-data/                  # GTFS de Bucaramanga (Fase 3) — ver README ahí
-├── docs/
-│   └── architecture.md         # Contratos de API, esquema de BD, eventos, decisiones
-├── docker-compose.yml           # Desarrollo local con Docker
-├── render.yaml                  # Despliegue del backend en Render
-└── README.md
-```
+</div>
 
----
+WhereIgo? compara opciones de bus y taxi entre dos puntos de la ciudad, muestra alertas de tráfico y estima el tiempo de viaje con una red neuronal. Está hecho con microservicios que se comunican por eventos.
 
-## Opción A — Desplegar en la nube (recomendado, sin instalar nada localmente)
+**Contenido:** [Funciones](#funciones) · [Arquitectura](#arquitectura) · [Inicio rápido](#inicio-rápido) · [Calidad y operación](#calidad-y-operación) · [Alcance](#alcance-actual) · [Documentación](#documentación)
 
-Frontend → **Vercel**. Backend → **Render** (Vercel no corre procesos persistentes
-de NestJS/Postgres; ver `Stack Tecnológico.docx`). Ambos tienen plan gratuito.
+## Funciones
 
-### A.1 — Subir el proyecto a GitHub
+| Función | Descripción |
+|---|---|
+| **Planificador de rutas** | Origen y destino en el mapa, con prioridad por precio, rapidez o menos transbordos. |
+| **Alertas de tráfico** | Se actualizan cada 5 segundos. La búsqueda evita rutas que pasan cerca de una alerta cuando hay alternativa. |
+| **Tiempo estimado** | Una red neuronal en NumPy predice la duración según distancia, hora, lluvia y congestión. |
+| **Rutas frecuentes** | Hasta 10 rutas guardadas en el navegador. |
+| **Administración** | Gestión de rutas y paraderos, protegida por rol. |
 
-1. Crea un repositorio nuevo (vacío) en https://github.com/new — ej. `whereigo`.
-2. En tu computador, dentro de la carpeta `whereigo` descomprimida:
+<div align="center">
+<img src="docs/capturas/login.png" alt="Pantalla de inicio de sesión" width="75%">
+</div>
 
-```bash
-git init
-git add .
-git commit -m "Fase 1: auth-service, gateway y frontend"
-git branch -M main
-git remote add origin https://github.com/TU_USUARIO/whereigo.git
-git push -u origin main
-```
+## Arquitectura
 
-Si no tienes Git instalado: https://git-scm.com/download/win (instalador, siguiente-siguiente).
-Si no tienes cuenta de GitHub, créala en https://github.com/signup (gratis).
-
-### A.2 — Backend en Render
-
-1. Entra a https://dashboard.render.com (crea cuenta gratis, puedes usar tu cuenta de GitHub).
-2. **New +** → **Blueprint** → conecta tu repositorio `whereigo`.
-3. Render detecta `render.yaml` y muestra un preview: 1 base de datos Postgres +
-   2 servicios web (`whereigo-auth-service`, `whereigo-gateway`). Revisa y **Apply**.
-4. Espera a que `whereigo-auth-service` termine de desplegar (barra de estado en verde).
-   Copia su URL pública (arriba del dashboard de ese servicio, algo como
-   `https://whereigo-auth-service.onrender.com`).
-5. Ve al servicio `whereigo-gateway` → pestaña **Environment** → completa las
-   variables que quedaron pendientes (Render las marca como "not set" por venir
-   de `sync: false` en el blueprint):
-   - `AUTH_SERVICE_URL` = la URL que copiaste en el paso anterior.
-   - `JWT_ACCESS_SECRET` = copia el valor que Render generó automáticamente para
-     `whereigo-auth-service` (pestaña Environment de ese servicio) — **debe ser
-     idéntico** en ambos.
-   - `CORS_ORIGINS` = déjalo pendiente por ahora, lo completas en el paso A.3.
-6. Guarda — Render redespliega el gateway automáticamente.
-7. Verifica: abre `https://TU-GATEWAY.onrender.com/health` en el navegador → debe
-   responder `{"status":"ok","service":"gateway",...}`.
-
-### A.3 — Frontend en Vercel
-
-1. Entra a https://vercel.com (crea cuenta gratis con tu cuenta de GitHub).
-2. **Add New** → **Project** → importa el mismo repositorio `whereigo`.
-3. En **Root Directory**, selecciona `frontend` (importante: el proyecto de
-   Vercel es la subcarpeta, no la raíz del repo).
-4. Framework Preset: Vercel debería detectar **Vite** automáticamente.
-5. En **Environment Variables**, agrega:
-   - `VITE_API_BASE_URL` = la URL pública de tu gateway en Render (paso A.2.7),
-     sin barra final.
-6. **Deploy**. Al terminar, Vercel te da una URL pública, ej. `https://whereigo.vercel.app`.
-7. Vuelve a Render → `whereigo-gateway` → Environment → completa `CORS_ORIGINS`
-   con esa URL de Vercel → guarda (redespliega solo).
-
-### A.4 — Probar todo junto
-
-Abre la URL de Vercel en el navegador → Regístrate → Inicia sesión → deberías
-llegar al dashboard con tu correo y rol. Si algo falla, revisa primero **Logs**
-del servicio correspondiente en el dashboard de Render (dice exactamente qué error dio).
-
-### Actualizar después de un cambio de código
-
-```bash
-git add .
-git commit -m "descripción del cambio"
-git push
+```mermaid
+flowchart LR
+    UI["Frontend<br/>React + MapLibre"] --> GW["Gateway<br/>:3000"]
+    GW --> AUTH["auth-service<br/>:3001"]
+    GW --> TRAF["traffic-service<br/>:3002"]
+    GW --> ALERT["alert-service<br/>:3003"]
+    GW --> ROUTE["route-service<br/>:3004"]
+    GW --> AI["ai-service<br/>:8000"]
+    SIM["traffic-simulator"] --> TRAF
+    TRAF -- eventos --> MQ(["RabbitMQ"])
+    MQ --> ALERT
+    MQ --> AI
+    ROUTE --> OSRM["OSRM"]
+    AUTH & TRAF & ALERT & ROUTE --> DB[("PostgreSQL")]
 ```
 
-Tanto Render como Vercel redespliegan automáticamente al detectar el push.
+| Servicio | Tecnología | Responsabilidad |
+|---|---|---|
+| `gateway` | NestJS | Única puerta de entrada del frontend |
+| `auth-service` | NestJS + TypeORM | Registro, inicio de sesión, JWT y roles |
+| `traffic-service` | NestJS + TypeORM | Lecturas de tráfico e incidentes; publica eventos |
+| `alert-service` | NestJS + TypeORM | Convierte los incidentes en alertas |
+| `route-service` | NestJS + TypeORM | Rutas, paraderos y búsqueda |
+| `ai-service` | FastAPI + NumPy | Predicción de tiempo y tarifa |
+| `traffic-simulator` | TypeScript | Genera tráfico sintético para la demo |
 
----
+## Inicio rápido
 
-## Opción B — Desarrollo local
+Necesitas Docker y Node.js.
 
-### Con Docker Desktop
+1. Crea los archivos de configuración (en Git Bash, macOS o Linux):
 
-```bash
-cd whereigo
-cp services/auth-service/.env.example services/auth-service/.env
-cp services/gateway/.env.example services/gateway/.env
-cp frontend/.env.example frontend/.env
-# Edita ambos .env de services/*: pon el MISMO valor en JWT_ACCESS_SECRET
+   ```bash
+   git clone https://github.com/Estebannh18/whereigo.git
+   cd whereigo
+   for d in services/*/ frontend/; do cp "$d.env.example" "$d.env"; done
+   ```
 
-docker compose up --build
-```
+2. Pon **el mismo valor** de `JWT_ACCESS_SECRET` en `services/auth-service/.env` y `services/gateway/.env`.
 
-```bash
-# en otra terminal
-cd whereigo/frontend
-npm install
-npm run dev
-```
+3. Levanta el backend y, en otra terminal, el frontend:
 
-Abre http://localhost:5173.
+   ```bash
+   docker compose up --build
+   ```
 
-### Sin Docker (Postgres instalado nativo)
+   ```bash
+   cd frontend && npm install && npm run dev
+   ```
 
-```bash
-cd whereigo/services/auth-service
-npm install
-npm run start:dev
-```
+4. Abre <http://localhost:5173>. La documentación de la API de autenticación queda en <http://localhost:3001/docs>.
 
-```bash
-# en otra terminal
-cd whereigo/services/gateway
-npm install
-npm run start:dev
-```
+Para publicarlo en Render y Vercel, sigue la [guía de despliegue](docs/despliegue.md).
 
-```bash
-# en otra terminal
-cd whereigo/frontend
-npm install
-npm run dev
-```
+## Calidad y operación
 
-## Verificación rápida (curl)
+El ciclo de vida completo se aplica a `auth-service` y `ai-service`:
 
-```bash
-curl -X POST http://localhost:3000/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"email":"demo@whereigo.dev","password":"contraseñaSegura123"}'
+- **Pruebas:** Jest y pytest, con ESLint y Ruff.
+- **Integración continua:** GitHub Actions, CodeQL, Trivy, gitleaks y Dependabot.
+- **Operación:** Nagios con avisos por Telegram y un [runbook](docs/runbook.md) de incidentes.
+- **Monitoreo:** Prometheus y Grafana, con seguimiento del error del modelo.
 
-curl -X POST http://localhost:3000/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"demo@whereigo.dev","password":"contraseñaSegura123"}'
+## Alcance actual
 
-curl http://localhost:3000/auth/me -H "Authorization: Bearer <accessToken>"
-```
+Es un prototipo académico, hecho en equipo:
 
-Swagger interactivo de `auth-service`: http://localhost:3001/docs (local) o
-`https://TU-AUTH-SERVICE.onrender.com/docs` (Render).
+- El tráfico es simulado y el modelo se entrena con datos sintéticos.
+- El cálculo de buses es heurístico, con tres rutas de ejemplo. Metrolínea no publica un GTFS oficial.
+- Los trazados viales salen de OSRM. Falta integrar una red multimodal real.
 
----
+## Documentación
 
-## Siguientes fases (ver `docs/architecture.md` y el plan de desarrollo)
-
-- **Fase 2**: `traffic-service` + Traffic Data Simulator.
-- **Fase 2.5**: integrar GTFS + OSM de Bucaramanga (`gtfs-data/`).
-- **Fase 3**: `route-service` + OpenTripPlanner + OSRM + mapa MapLibre en el frontend.
-- **Fase 4**: `ai-service` (Python/FastAPI) — tarifas (XGBoost), ETA (red neuronal).
-- **Fase 5**: `alert-service` + eventos RabbitMQ.
+| Documento | Contenido |
+|---|---|
+| [Arquitectura](docs/architecture.md) | Contratos de API, base de datos y eventos |
+| [Decisiones (ADR)](docs/adr) | Por qué microservicios, NestJS, FastAPI y Nagios |
+| [Ciclo de vida](docs/ciclo-de-vida.md) | Herramientas y evidencias por fase |
+| [Ambientes](docs/environments.md) | Variables de cada servicio |
+| [Despliegue](docs/despliegue.md) | Render y Vercel paso a paso |
+| [Datos GTFS](gtfs-data/README.md) | Fuente y limitaciones |
