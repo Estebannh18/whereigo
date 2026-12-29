@@ -3,7 +3,7 @@
 # Al arrancar carga los modelos de MODEL_PATH o, si no existen, los entrena y los guarda ahí.
 
 # --- Etapa 1: instalar dependencias en un entorno virtual ----------------------
-FROM python:3.11-slim AS build
+FROM python:3.15-slim AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
@@ -11,7 +11,7 @@ COPY requirements.txt .
 RUN pip install --default-timeout=1000 -r requirements.txt
 
 # --- Etapa 2: ejecutar (solo el venv y el código, sin herramientas de build) ---
-FROM python:3.11-slim AS runtime
+FROM python:3.15-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
