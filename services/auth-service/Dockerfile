@@ -2,7 +2,7 @@
 # Patrón multi-etapa para todos los servicios NestJS (gateway, auth, traffic, route, alert).
 
 # --- Etapa 1: compilar ---------------------------------------------------------
-FROM node:20-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -11,7 +11,7 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 # --- Etapa 2: ejecutar (solo dist/ y dependencias de producción) ---------------
-FROM node:20-alpine AS runtime
+FROM node:26-alpine AS runtime
 # npm no se usa al ejecutar y trae dependencias vulnerables (cross-spawn).
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 ENV NODE_ENV=production
